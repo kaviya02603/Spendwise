@@ -1,0 +1,173 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Theme {
+  LIGHT
+  DARK
+  SYSTEM
+
+  @@map("theme")
+}
+
+model User {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String        @unique @db.VarChar(254)
+  passwordHash String        @map("password_hash")
+  fullName     String        @map("full_name") @db.VarChar(100)
+  tokenVersion Int           @default(0) @map("token_version")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  settings     UserSettings?
+  sessions     Session[]
+  categories   Category[]
+  transactions Transaction[]
+  requests     FinancialRequest[]
+  budgets      Budget[]
+  savings      Saving[]
+  goals        FinancialGoal[]
+
+  @@map("users")
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+
+  @@map("category_type")
+}
+
+model Session {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Category {
+  id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String       @map("user_id") @db.Uuid
+  name      String       @db.VarChar(80)
+  type      CategoryType
+  icon      String?      @db.VarChar(40)
+  archived  Boolean      @default(false)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  transactions Transaction[]
+  budgets Budget[]
+
+  @@unique([userId, type, name])
+  @@unique([userId, id, type])
+  @@map("categories")
+}
+
+model Transaction {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String       @map("user_id") @db.Uuid
+  type        CategoryType
+  categoryId  String       @map("category_id") @db.Uuid
+  amount      Decimal      @db.Decimal(14, 2)
+  description String       @db.VarChar(200)
+  occurredOn  DateTime     @map("occurred_on") @db.Date
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  category    Category     @relation(fields: [userId, categoryId, type], references: [userId, id, type], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([userId, occurredOn, id], map: "transactions_user_id_occurred_on_idx")
+  @@index([userId, categoryId, occurredOn])
+  @@map("transactions")
+}
+
+model FinancialRequest {
+  userId      String @map("user_id") @db.Uuid
+  key         String @db.Uuid
+  fingerprint String @db.VarChar(64)
+  response    Json
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([userId, key])
+  @@map("financial_requests")
+}
+
+model Budget {
+  id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String @map("user_id") @db.Uuid
+  categoryId  String @map("category_id") @db.Uuid
+  categoryType CategoryType @default(EXPENSE) @map("category_type")
+  month       DateTime @db.Date
+  limitAmount Decimal @map("limit_amount") @db.Decimal(14, 2)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user        User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  category    Category @relation(fields: [userId, categoryId, categoryType], references: [userId, id, type], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([userId, categoryId, month])
+  @@map("budgets")
+}
+
+enum SavingDirection {
+  ALLOCATE
+  WITHDRAW
+
+  @@map("saving_direction")
+}
+
+model FinancialGoal {
+  id           String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String @map("user_id") @db.Uuid
+  title        String @db.VarChar(100)
+  targetAmount Decimal @map("target_amount") @db.Decimal(14, 2)
+  deadline     DateTime? @db.Date
+  archived     Boolean @default(false)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user         User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  savings      Saving[]
+
+  @@unique([userId, id])
+  @@map("financial_goals")
+}
+
+model Saving {
+  id         String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String @map("user_id") @db.Uuid
+  goalId     String? @map("goal_id") @db.Uuid
+  direction  SavingDirection
+  amount     Decimal @db.Decimal(14, 2)
+  occurredOn DateTime @map("occurred_on") @db.Date
+  note       String? @db.VarChar(200)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user       User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  goal       FinancialGoal? @relation(fields: [userId, goalId], references: [userId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([userId, occurredOn])
+  @@index([userId, goalId])
+  @@map("savings")
+}
+
+model UserSettings {
+  userId           String   @id @map("user_id") @db.Uuid
+  theme            Theme    @default(SYSTEM)
+  privacyMode      Boolean  @default(false) @map("privacy_mode")
+  sidebarCollapsed Boolean  @default(false) @map("sidebar_collapsed")
+  remindersEnabled Boolean  @default(true) @map("reminders_enabled")
+  timezone         String   @default("Asia/Kolkata") @db.VarChar(64)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user             User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@map("user_settings")
+}
